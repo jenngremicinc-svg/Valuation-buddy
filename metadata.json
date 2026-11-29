@@ -1,0 +1,6 @@
+{
+  "name": "ValuCraft 409A & IP Valuation Suite",
+  "description": "IRS Safe Harbor 409A Equity Valuation and Universal IP Valuation Platform with Chaffe DLOM, OPM Waterfall, MPEEM, and Certified Appraiser Workflow.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
