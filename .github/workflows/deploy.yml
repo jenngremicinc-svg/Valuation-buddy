@@ -1,0 +1,68 @@
+name: Production Build & Deploy
+
+on:
+  push:
+    branches: [main]
+
+env:
+  PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+  REGION: us-west1
+
+jobs:
+  test-and-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node & Typecheck
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: npm ci && npx tsc --noEmit && npm audit --audit-level=high
+
+      - name: Setup Python & Run Quant Tests
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          pip install -r requirements.txt pytest
+          pytest
+
+  deploy-services:
+    needs: test-and-verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_SA_EMAIL }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Build & Push Containers
+        run: |
+          gcloud builds submit --tag gcr.io/$PROJECT_ID/valubridge-bff:$GITHUB_SHA -f Dockerfile.node .
+          gcloud builds submit --tag gcr.io/$PROJECT_ID/valubridge-engine:$GITHUB_SHA -f Dockerfile.python .
+
+      - name: Deploy Python Engine to Cloud Run (Internal Only)
+        run: |
+          gcloud run deploy valubridge-engine \
+            --image gcr.io/$PROJECT_ID/valubridge-engine:$GITHUB_SHA \
+            --region $REGION \
+            --ingress internal \
+            --no-allow-unauthenticated \
+            --set-secrets="INTERNAL_SERVICE_SECRET=INTERNAL_SERVICE_SECRET:latest,KMS_KEY_URI=KMS_KEY_URI:latest"
+
+      - name: Deploy Node BFF to Cloud Run
+        run: |
+          gcloud run deploy valubridge-bff \
+            --image gcr.io/$PROJECT_ID/valubridge-bff:$GITHUB_SHA \
+            --region $REGION \
+            --allow-unauthenticated \
+            --set-secrets="STRIPE_SECRET_KEY=STRIPE_SECRET_KEY:latest,STRIPE_WEBHOOK_SECRET=STRIPE_WEBHOOK_SECRET:latest,INTERNAL_SERVICE_SECRET=INTERNAL_SERVICE_SECRET:latest"

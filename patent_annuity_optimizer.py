@@ -1,107 +1,72 @@
-"""
-USPTO Patent Maintenance Fee & Annuity "Pay vs. Abandon" ROI Optimizer
-Compares official USPTO 3.5-, 7.5-, and 11.5-year maintenance fees (Large, Small, Micro Entity)
-against remaining discounted cash flows (DCF / Relief from Royalty) to guide portfolio decisions.
-"""
-from dataclasses import dataclass
-from typing import List, Dict, Literal
+from datetime import date
+from pydantic import BaseModel, Field
 
-# Official USPTO Utility Patent Maintenance Fees (37 CFR 1.20(e)-(g), current schedule)
-USPTO_MAINTENANCE_FEES: Dict[str, Dict[float, float]] = {
-    "LARGE": {
-        3.5: 2150.00,
-        7.5: 4040.00,
-        11.5: 8280.00,
+# Versioned Statutory Fee Schedule (USD Equivalent)
+FEE_SCHEDULES = {
+    "USPTO": {
+        3.5: {"micro": 400, "small": 800, "large": 2000},
+        7.5: {"micro": 752, "small": 1504, "large": 3760},
+        11.5: {"micro": 1540, "small": 3080, "large": 7700},
     },
-    "SMALL": {
-        # 60% discount under 37 CFR 1.27
-        3.5: 860.00,
-        7.5: 1616.00,
-        11.5: 3312.00,
-    },
-    "MICRO": {
-        # 80% discount under 37 CFR 1.29
-        3.5: 430.00,
-        7.5: 808.00,
-        11.5: 1656.00,
+    "EPO": {
+        3: {"micro": 530, "small": 530, "large": 530},
+        4: {"micro": 660, "small": 660, "large": 660},
+        5: {"micro": 925, "small": 925, "large": 925},
+        10: {"micro": 1775, "small": 1775, "large": 1775},
     },
 }
 
 
-@dataclass
-class PatentAnnuityInput:
+class PatentAsset(BaseModel):
     patent_number: str
-    entity_size: Literal["LARGE", "SMALL", "MICRO"]
-    years_since_grant: float
-    remaining_patent_term_years: float
-    projected_annual_cash_flows: List[float]  # Net after-tax royalty savings or IP cash flow
-    wacc: float = 0.14
-    annual_docket_counsel_overhead: float = 350.0
+    jurisdiction: str = Field(..., pattern="^(USPTO|EPO)$")
+    entity_size: str = Field(default="small", pattern="^(micro|small|large)$")
+    grant_date: date
+    next_due_date: date
+    annuity_year: float
+    estimated_commercial_npv_usd: float = Field(..., ge=0.0)
+    core_product_blocking: bool = Field(default=False)
 
 
-def evaluate_patent_maintenance_roi(data: PatentAnnuityInput) -> Dict:
-    """
-    Calculates remaining Net Present Value (NPV) of the patent net of upcoming USPTO
-    maintenance fees and outputs a Pay vs. Abandon recommendation.
-    """
-    fee_table = USPTO_MAINTENANCE_FEES[data.entity_size]
-    milestones = [3.5, 7.5, 11.5]
+def optimize_portfolio(payload: dict) -> dict:
+    today = date.today()
+    assets = [PatentAsset(**p) for p in payload.get("patents", [])]
+    recommendations = []
+    total_renew_cost = 0.0
+    total_saved_by_abandonment = 0.0
 
-    upcoming_fees = []
-    pv_total_fees = 0.0
-    next_due_fee = 0.0
-    next_due_milestone = None
+    for asset in assets:
+        jurisdiction_table = FEE_SCHEDULES.get(asset.jurisdiction, {})
+        year_fees = jurisdiction_table.get(asset.annuity_year)
+        fee_usd = year_fees[asset.entity_size] if year_fees else 1500.0
 
-    for m in milestones:
-        if m >= data.years_since_grant:
-            years_until_due = max(0.0, m - data.years_since_grant)
-            gov_fee = fee_table[m]
-            total_outflow = gov_fee + data.annual_docket_counsel_overhead
-            pv_fee = total_outflow / ((1.0 + data.wacc) ** years_until_due)
-            pv_total_fees += pv_fee
+        days_until_due = (asset.next_due_date - today).days
+        in_grace_period = days_until_due < 0
+        surcharge_usd = round(fee_usd * 0.50, 2) if in_grace_period else 0.0
+        total_due_usd = round(fee_usd + surcharge_usd, 2)
 
-            if next_due_milestone is None:
-                next_due_milestone = m
-                next_due_fee = total_outflow
+        roi_ratio = (asset.estimated_commercial_npv_usd / total_due_usd) if total_due_usd > 0 else 0.0
 
-            upcoming_fees.append({
-                "milestone_year": m,
-                "years_until_due": round(years_until_due, 2),
-                "uspto_fee": gov_fee,
-                "counsel_overhead": data.annual_docket_counsel_overhead,
-                "present_value_cost": round(pv_fee, 2),
-            })
+        if asset.core_product_blocking or roi_ratio >= 3.0:
+            action = "RENEW"
+            total_renew_cost += total_due_usd
+        else:
+            action = "REVIEW_FOR_ABANDONMENT"
+            total_saved_by_abandonment += total_due_usd
 
-    # Discount remaining projected IP cash flows
-    pv_ip_inflows = 0.0
-    horizon = min(len(data.projected_annual_cash_flows), int(round(data.remaining_patent_term_years)))
-    for t in range(1, horizon + 1):
-        cf = data.projected_annual_cash_flows[t - 1]
-        pv_ip_inflows += cf / ((1.0 + data.wacc) ** (t - 0.5))
-
-    net_patent_npv = pv_ip_inflows - pv_total_fees
-    roi_multiple = round(pv_ip_inflows / pv_total_fees, 2) if pv_total_fees > 0 else float("inf")
-
-    if net_patent_npv > next_due_fee * 2.0:
-        decision = "PAY_AND_RETAIN"
-        rationale = "Projected discounted IP cash flows exceed remaining maintenance obligations by >2x."
-    elif net_patent_npv > 0:
-        decision = "PAY_WITH_REVIEW"
-        rationale = "Positive net present value, though margin over maintenance fees is modest; verify licensing pipeline."
-    else:
-        decision = "ABANDON_OR_OUT_LICENSE"
-        rationale = "Present value of remaining USPTO maintenance fees exceeds projected IP economic benefit."
+        recommendations.append({
+            "patent_number": asset.patent_number,
+            "jurisdiction": asset.jurisdiction,
+            "days_until_due": days_until_due,
+            "in_grace_period": in_grace_period,
+            "total_due_usd": total_due_usd,
+            "roi_ratio": round(roi_ratio, 2),
+            "recommendation": action,
+        })
 
     return {
-        "patent_number": data.patent_number,
-        "entity_size": data.entity_size,
-        "next_due_milestone_year": next_due_milestone,
-        "next_due_total_cost": round(next_due_fee, 2),
-        "pv_remaining_ip_cash_flows": round(pv_ip_inflows, 2),
-        "pv_remaining_maintenance_costs": round(pv_total_fees, 2),
-        "net_patent_npv": round(net_patent_npv, 2),
-        "maintenance_roi_multiple": roi_multiple,
-        "recommendation": decision,
-        "rationale": rationale,
-        "upcoming_schedule": upcoming_fees,
+        "portfolio_count": len(assets),
+        "total_recommended_spend_usd": round(total_renew_cost, 2),
+        "potential_savings_usd": round(total_saved_by_abandonment, 2),
+        "assets": recommendations,
     }

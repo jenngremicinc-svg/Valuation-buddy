@@ -1,0 +1,201 @@
+{
+  "entities": {
+    "Organization": {
+      "title": "Organization",
+      "description": "Multi-tenant corporate entity on ValuBridge 409A",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "tier": { "type": "string", "enum": ["INDIVIDUAL_IP", "CORPORATE_409A", "ENTERPRISE"] },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "ein": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "subscriptionStatus": { "type": "string", "enum": ["trial", "active", "past_due"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "name", "tier", "ownerId", "subscriptionStatus", "createdAt", "updatedAt"]
+    },
+    "OrgMember": {
+      "title": "OrgMember",
+      "description": "Role-based access control membership inside an organization",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "role": { "type": "string", "enum": ["admin", "cfo", "auditor", "appraiser", "employee"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "orgId", "email", "role", "createdAt"]
+    },
+    "ValuationRun": {
+      "title": "ValuationRun",
+      "description": "IRC Section 409A OPM waterfall and DLOM valuation run",
+      "type": "object",
+      "properties": {
+        "valuationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "valuationDate": { "type": "string", "minLength": 8, "maxLength": 32 },
+        "enterpriseValue": { "type": "number" },
+        "dlomPercentage": { "type": "number" },
+        "marketableCommonPerShare": { "type": "number" },
+        "final409aCommonFmv": { "type": "number" },
+        "volatility": { "type": "number" },
+        "riskFreeRate": { "type": "number" },
+        "timeToLiquidityYears": { "type": "number" },
+        "seriesAPref": { "type": "number" },
+        "seriesBPref": { "type": "number" },
+        "status": { "type": "string", "enum": ["DRAFT", "APPRAISER_REVIEW", "FINALIZED"] },
+        "auditHash": { "type": "string", "minLength": 16, "maxLength": 128 },
+        "appraiserName": { "type": "string", "maxLength": 120 },
+        "appraiserCredential": { "type": "string", "maxLength": 40 },
+        "appraiserNotes": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "valuationId", "orgId", "createdBy", "valuationDate", "enterpriseValue",
+        "dlomPercentage", "marketableCommonPerShare", "final409aCommonFmv",
+        "volatility", "riskFreeRate", "timeToLiquidityYears", "status", "auditHash",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "IPAsset": {
+      "title": "IPAsset",
+      "description": "Intellectual property valuation record (RfR or MPEEM)",
+      "type": "object",
+      "properties": {
+        "assetId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "registryNumber": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "assetType": { "type": "string", "enum": ["PATENT", "TRADEMARK", "SOFTWARE", "COPYRIGHT"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "valuationMethod": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "royaltyRate": { "type": "number" },
+        "wacc": { "type": "number" },
+        "fairValue": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["assetId", "orgId", "createdBy", "registryNumber", "assetType", "title", "valuationMethod", "royaltyRate", "wacc", "fairValue", "createdAt"]
+    },
+    "ASC718Schedule": {
+      "title": "ASC718Schedule",
+      "description": "ASC 718 / ASC 830 multi-currency stock-based compensation schedule",
+      "type": "object",
+      "properties": {
+        "scheduleId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "grantId": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "currency": { "type": "string", "minLength": 3, "maxLength": 3 },
+        "totalNetExpenseUsd": { "type": "number" },
+        "fairValuePerShare": { "type": "number" },
+        "auditHash": { "type": "string", "minLength": 16, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["scheduleId", "orgId", "createdBy", "grantId", "currency", "totalNetExpenseUsd", "fairValuePerShare", "auditHash", "createdAt"]
+    },
+    "TaxFiling3921": {
+      "title": "TaxFiling3921",
+      "description": "IRS Form 3921 filing metadata (raw SSNs encrypted in KMS)",
+      "type": "object",
+      "properties": {
+        "filingId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "taxYear": { "type": "number" },
+        "batchId": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "formCount": { "type": "number" },
+        "auditHash": { "type": "string", "minLength": 16, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["filingId", "orgId", "createdBy", "taxYear", "batchId", "formCount", "auditHash", "createdAt"]
+    },
+    "PatentAsset": {
+      "title": "PatentAsset",
+      "description": "Patent annuity and Pay-vs-Abandon optimization record",
+      "type": "object",
+      "properties": {
+        "patentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "patentNumber": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "jurisdiction": { "type": "string", "enum": ["USPTO", "EPO"] },
+        "entitySize": { "type": "string", "enum": ["micro", "small", "large"] },
+        "annuityYear": { "type": "number" },
+        "recommendation": { "type": "string", "enum": ["RENEW", "REVIEW_FOR_ABANDONMENT"] },
+        "totalDueUsd": { "type": "number" },
+        "roiRatio": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["patentId", "orgId", "createdBy", "patentNumber", "jurisdiction", "entitySize", "annuityYear", "recommendation", "totalDueUsd", "roiRatio", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable append-only compliance audit trail entry",
+      "type": "object",
+      "properties": {
+        "logId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "action": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "auditHash": { "type": "string", "minLength": 16, "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["logId", "orgId", "userId", "action", "auditHash", "createdAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Platform administrator marker document",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/organizations/{orgId}": {
+      "schema": { "$ref": "#/entities/Organization" },
+      "description": "Multi-tenant corporate organization documents"
+    },
+    "/organizations/{orgId}/members/{userId}": {
+      "schema": { "$ref": "#/entities/OrgMember" },
+      "description": "Role-based access control membership records per organization"
+    },
+    "/organizations/{orgId}/valuations/{valuationId}": {
+      "schema": { "$ref": "#/entities/ValuationRun" },
+      "description": "409A equity valuation snapshots locked upon FINALIZED status"
+    },
+    "/organizations/{orgId}/ip_assets/{assetId}": {
+      "schema": { "$ref": "#/entities/IPAsset" },
+      "description": "Universal IP valuation records"
+    },
+    "/organizations/{orgId}/asc718_schedules/{scheduleId}": {
+      "schema": { "$ref": "#/entities/ASC718Schedule" },
+      "description": "ASC 718 stock-based compensation schedules"
+    },
+    "/organizations/{orgId}/tax_filings_3921/{filingId}": {
+      "schema": { "$ref": "#/entities/TaxFiling3921" },
+      "description": "IRS Form 3921 batch filing metadata"
+    },
+    "/organizations/{orgId}/patents/{patentId}": {
+      "schema": { "$ref": "#/entities/PatentAsset" },
+      "description": "Patent annuity optimization records"
+    },
+    "/organizations/{orgId}/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable append-only compliance audit logs"
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Verified platform administrator documents"
+    }
+  }
+}

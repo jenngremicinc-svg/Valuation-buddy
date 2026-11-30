@@ -1,0 +1,20 @@
+FROM node:20-alpine AS builder
+WORKDIR /app
+COPY package.json tsconfig.json server.ts firebase-applet-config.json ./
+RUN npm install --ignore-scripts && npx esbuild server.ts --platform=node --packages=external --bundle --format=esm --outfile=dist/server.js
+
+FROM node:20-alpine
+ENV NODE_ENV=production \
+    PORT=8080
+RUN addgroup -S appgroup && adduser -S appuser -G appgroup
+WORKDIR /app
+
+COPY package.json firebase-applet-config.json ./
+RUN npm install --omit=dev --ignore-scripts && npm cache clean --force
+COPY --from=builder /app/dist/server.js ./server.js
+
+RUN chown -R appuser:appgroup /app
+USER appuser
+
+EXPOSE 8080
+CMD ["node", "server.js"]

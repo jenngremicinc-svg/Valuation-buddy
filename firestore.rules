@@ -1,0 +1,374 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBootstrappedAdmin() {
+      return isEmailVerified() && request.auth.token.email == 'jenngremicinc@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (isEmailVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isOrgOwner(orgId) {
+      return isEmailVerified()
+        && exists(/databases/$(database)/documents/organizations/$(orgId))
+        && get(/databases/$(database)/documents/organizations/$(orgId)).data.ownerId == request.auth.uid;
+    }
+
+    function isOrgMember(orgId) {
+      return isEmailVerified()
+        && exists(/databases/$(database)/documents/organizations/$(orgId)/members/$(request.auth.uid));
+    }
+
+    function hasOrgRole(orgId, roles) {
+      return isOrgMember(orgId)
+        && get(/databases/$(database)/documents/organizations/$(orgId)/members/$(request.auth.uid)).data.role in roles;
+    }
+
+    function isOrgAuthorized(orgId, roles) {
+      return isAdmin() || isOrgOwner(orgId) || hasOrgRole(orgId, roles);
+    }
+
+    // Validation blueprints
+    function isValidOrganization(data) {
+      return data.keys().hasAll(['orgId', 'name', 'tier', 'ownerId', 'subscriptionStatus', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['orgId', 'name', 'tier', 'ownerId', 'ein', 'subscriptionStatus', 'createdAt', 'updatedAt'])
+        && isValidId(data.orgId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.tier in ['INDIVIDUAL_IP', 'CORPORATE_409A', 'ENTERPRISE']
+        && isValidId(data.ownerId)
+        && (!('ein' in data) || (data.ein is string && data.ein.size() >= 2 && data.ein.size() <= 20))
+        && data.subscriptionStatus in ['trial', 'active', 'past_due']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMember(data) {
+      return data.keys().hasAll(['userId', 'orgId', 'email', 'role', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'orgId', 'email', 'role', 'createdAt'])
+        && isValidId(data.userId)
+        && isValidId(data.orgId)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 180
+        && data.role in ['admin', 'cfo', 'auditor', 'appraiser', 'employee']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidValuation(data) {
+      return data.keys().hasAll([
+          'valuationId', 'orgId', 'createdBy', 'valuationDate', 'enterpriseValue',
+          'dlomPercentage', 'marketableCommonPerShare', 'final409aCommonFmv',
+          'volatility', 'riskFreeRate', 'timeToLiquidityYears', 'status', 'auditHash',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'valuationId', 'orgId', 'createdBy', 'valuationDate', 'enterpriseValue',
+          'dlomPercentage', 'marketableCommonPerShare', 'final409aCommonFmv',
+          'volatility', 'riskFreeRate', 'timeToLiquidityYears', 'seriesAPref', 'seriesBPref',
+          'status', 'auditHash', 'appraiserName', 'appraiserCredential', 'appraiserNotes',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.valuationId)
+        && isValidId(data.orgId)
+        && isValidId(data.createdBy)
+        && data.valuationDate is string && data.valuationDate.size() >= 8 && data.valuationDate.size() <= 32
+        && data.enterpriseValue is number && data.enterpriseValue > 0
+        && data.dlomPercentage is number && data.dlomPercentage >= 0 && data.dlomPercentage <= 65
+        && data.marketableCommonPerShare is number && data.marketableCommonPerShare >= 0
+        && data.final409aCommonFmv is number && data.final409aCommonFmv >= 0
+        && data.volatility is number && data.volatility > 0 && data.volatility <= 3.0
+        && data.riskFreeRate is number && data.riskFreeRate >= 0 && data.riskFreeRate <= 0.25
+        && data.timeToLiquidityYears is number && data.timeToLiquidityYears > 0 && data.timeToLiquidityYears <= 15.0
+        && (!('seriesAPref' in data) || (data.seriesAPref is number && data.seriesAPref >= 0))
+        && (!('seriesBPref' in data) || (data.seriesBPref is number && data.seriesBPref >= 0))
+        && data.status in ['DRAFT', 'APPRAISER_REVIEW', 'FINALIZED']
+        && data.auditHash is string && data.auditHash.size() >= 16 && data.auditHash.size() <= 128
+        && (!('appraiserName' in data) || (data.appraiserName is string && data.appraiserName.size() <= 120))
+        && (!('appraiserCredential' in data) || (data.appraiserCredential is string && data.appraiserCredential.size() <= 40))
+        && (!('appraiserNotes' in data) || (data.appraiserNotes is string && data.appraiserNotes.size() <= 2000))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidIPAsset(data) {
+      return data.keys().hasAll([
+          'assetId', 'orgId', 'createdBy', 'registryNumber', 'assetType',
+          'title', 'valuationMethod', 'royaltyRate', 'wacc', 'fairValue', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'assetId', 'orgId', 'createdBy', 'registryNumber', 'assetType',
+          'title', 'valuationMethod', 'royaltyRate', 'wacc', 'fairValue', 'createdAt'
+        ])
+        && isValidId(data.assetId)
+        && isValidId(data.orgId)
+        && isValidId(data.createdBy)
+        && data.registryNumber is string && data.registryNumber.size() >= 1 && data.registryNumber.size() <= 80
+        && data.assetType in ['PATENT', 'TRADEMARK', 'SOFTWARE', 'COPYRIGHT']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 300
+        && data.valuationMethod is string && data.valuationMethod.size() >= 1 && data.valuationMethod.size() <= 80
+        && data.royaltyRate is number && data.royaltyRate >= 0 && data.royaltyRate <= 1
+        && data.wacc is number && data.wacc > 0 && data.wacc <= 1
+        && data.fairValue is number && data.fairValue >= 0
+        && data.createdAt is timestamp;
+    }
+
+    function isValidASC718Schedule(data) {
+      return data.keys().hasAll([
+          'scheduleId', 'orgId', 'createdBy', 'grantId', 'currency',
+          'totalNetExpenseUsd', 'fairValuePerShare', 'auditHash', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'scheduleId', 'orgId', 'createdBy', 'grantId', 'currency',
+          'totalNetExpenseUsd', 'fairValuePerShare', 'auditHash', 'createdAt'
+        ])
+        && isValidId(data.scheduleId)
+        && isValidId(data.orgId)
+        && isValidId(data.createdBy)
+        && data.grantId is string && data.grantId.size() >= 1 && data.grantId.size() <= 80
+        && data.currency is string && data.currency.size() == 3
+        && data.totalNetExpenseUsd is number && data.totalNetExpenseUsd >= 0
+        && data.fairValuePerShare is number && data.fairValuePerShare >= 0
+        && data.auditHash is string && data.auditHash.size() >= 16 && data.auditHash.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function isValidTaxFiling3921(data) {
+      return data.keys().hasAll(['filingId', 'orgId', 'createdBy', 'taxYear', 'batchId', 'formCount', 'auditHash', 'createdAt'])
+        && data.keys().hasOnly(['filingId', 'orgId', 'createdBy', 'taxYear', 'batchId', 'formCount', 'auditHash', 'createdAt'])
+        && isValidId(data.filingId)
+        && isValidId(data.orgId)
+        && isValidId(data.createdBy)
+        && data.taxYear is number && data.taxYear >= 2020 && data.taxYear <= 2040
+        && data.batchId is string && data.batchId.size() >= 1 && data.batchId.size() <= 80
+        && data.formCount is number && data.formCount >= 1
+        && data.auditHash is string && data.auditHash.size() >= 16 && data.auditHash.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPatentAsset(data) {
+      return data.keys().hasAll([
+          'patentId', 'orgId', 'createdBy', 'patentNumber', 'jurisdiction',
+          'entitySize', 'annuityYear', 'recommendation', 'totalDueUsd', 'roiRatio', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'patentId', 'orgId', 'createdBy', 'patentNumber', 'jurisdiction',
+          'entitySize', 'annuityYear', 'recommendation', 'totalDueUsd', 'roiRatio', 'createdAt'
+        ])
+        && isValidId(data.patentId)
+        && isValidId(data.orgId)
+        && isValidId(data.createdBy)
+        && data.patentNumber is string && data.patentNumber.size() >= 1 && data.patentNumber.size() <= 80
+        && data.jurisdiction in ['USPTO', 'EPO']
+        && data.entitySize in ['micro', 'small', 'large']
+        && data.annuityYear is number && data.annuityYear > 0
+        && data.recommendation in ['RENEW', 'REVIEW_FOR_ABANDONMENT']
+        && data.totalDueUsd is number && data.totalDueUsd >= 0
+        && data.roiRatio is number && data.roiRatio >= 0
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['logId', 'orgId', 'userId', 'action', 'auditHash', 'createdAt'])
+        && data.keys().hasOnly(['logId', 'orgId', 'userId', 'action', 'auditHash', 'summary', 'createdAt'])
+        && isValidId(data.logId)
+        && isValidId(data.orgId)
+        && isValidId(data.userId)
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 100
+        && data.auditHash is string && data.auditHash.size() >= 16 && data.auditHash.size() <= 128
+        && (!('summary' in data) || (data.summary is string && data.summary.size() <= 500))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['userId', 'email', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'email', 'createdAt'])
+        && isValidId(data.userId)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 180
+        && data.createdAt is timestamp;
+    }
+
+    // Platform Admins
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isBootstrappedAdmin() || (isEmailVerified() && request.auth.uid == userId));
+      allow list: if isBootstrappedAdmin();
+      allow create: if isValidId(userId) && isBootstrappedAdmin() && isValidAdminUser(incoming()) && incoming().userId == userId && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // Stripe Idempotency Store (Backend only)
+    match /stripe_events/{eventId} {
+      allow read, write: if false;
+    }
+
+    // Organizations & Multi-Tenant Subcollections
+    match /organizations/{orgId} {
+      allow get: if isValidId(orgId) && isOrgAuthorized(orgId, ['admin', 'cfo', 'auditor', 'appraiser', 'employee']);
+      allow list: if isEmailVerified() && (isBootstrappedAdmin() || existing().ownerId == request.auth.uid);
+      allow create: if isValidId(orgId)
+        && isEmailVerified()
+        && isValidOrganization(incoming())
+        && incoming().orgId == orgId
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(orgId)
+        && isValidOrganization(incoming())
+        && (isAdmin() || isOrgOwner(orgId) || hasOrgRole(orgId, ['admin', 'cfo']))
+        && incoming().orgId == existing().orgId
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'ein', 'tier', 'updatedAt'])
+        );
+      allow delete: if false;
+
+      // Memberships
+      match /members/{userId} {
+        allow get: if isValidId(orgId) && isValidId(userId) && (isOrgAuthorized(orgId, ['admin', 'cfo', 'auditor']) || (isEmailVerified() && request.auth.uid == userId));
+        allow list: if isEmailVerified() && (isBootstrappedAdmin() || existing().userId == request.auth.uid);
+        allow create: if isValidId(orgId) && isValidId(userId)
+          && isEmailVerified()
+          && isValidMember(incoming())
+          && incoming().orgId == orgId
+          && incoming().userId == userId
+          && incoming().createdAt == request.time
+          && (isAdmin() || isOrgOwner(orgId));
+        allow update: if isValidId(orgId) && isValidId(userId)
+          && isValidMember(incoming())
+          && (isAdmin() || isOrgOwner(orgId))
+          && incoming().orgId == existing().orgId
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['role']);
+        allow delete: if isValidId(orgId) && isValidId(userId) && (isAdmin() || isOrgOwner(orgId));
+      }
+
+      // 409A Valuations (Terminal state locked on FINALIZED)
+      match /valuations/{valuationId} {
+        allow get: if isValidId(orgId) && isValidId(valuationId) && isOrgAuthorized(orgId, ['admin', 'cfo', 'auditor', 'appraiser']);
+        allow list: if isEmailVerified() && (isBootstrappedAdmin() || existing().createdBy == request.auth.uid);
+        allow create: if isValidId(orgId) && isValidId(valuationId)
+          && isValidValuation(incoming())
+          && isOrgAuthorized(orgId, ['admin', 'cfo'])
+          && incoming().orgId == orgId
+          && incoming().valuationId == valuationId
+          && incoming().createdBy == request.auth.uid
+          && incoming().status in ['DRAFT', 'APPRAISER_REVIEW']
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(orgId) && isValidId(valuationId)
+          && isValidValuation(incoming())
+          && existing().status != 'FINALIZED'
+          && incoming().orgId == existing().orgId
+          && incoming().valuationId == existing().valuationId
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (isOrgAuthorized(orgId, ['admin', 'cfo']) && incoming().diff(existing()).affectedKeys().hasOnly(['enterpriseValue', 'dlomPercentage', 'marketableCommonPerShare', 'final409aCommonFmv', 'volatility', 'riskFreeRate', 'timeToLiquidityYears', 'seriesAPref', 'seriesBPref', 'status', 'auditHash', 'updatedAt'])) ||
+            (isOrgAuthorized(orgId, ['appraiser']) && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'dlomPercentage', 'final409aCommonFmv', 'appraiserName', 'appraiserCredential', 'appraiserNotes', 'auditHash', 'updatedAt']))
+          );
+        allow delete: if false;
+      }
+
+      // Universal IP Assets
+      match /ip_assets/{assetId} {
+        allow get: if isValidId(orgId) && isValidId(assetId) && isOrgAuthorized(orgId, ['admin', 'cfo', 'auditor', 'appraiser']);
+        allow list: if isEmailVerified() && (isBootstrappedAdmin() || existing().createdBy == request.auth.uid);
+        allow create: if isValidId(orgId) && isValidId(assetId)
+          && isValidIPAsset(incoming())
+          && isOrgAuthorized(orgId, ['admin', 'cfo'])
+          && incoming().orgId == orgId
+          && incoming().assetId == assetId
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+
+      // ASC 718 Schedules
+      match /asc718_schedules/{scheduleId} {
+        allow get: if isValidId(orgId) && isValidId(scheduleId) && isOrgAuthorized(orgId, ['admin', 'cfo', 'auditor']);
+        allow list: if isEmailVerified() && (isBootstrappedAdmin() || existing().createdBy == request.auth.uid);
+        allow create: if isValidId(orgId) && isValidId(scheduleId)
+          && isValidASC718Schedule(incoming())
+          && isOrgAuthorized(orgId, ['admin', 'cfo'])
+          && incoming().orgId == orgId
+          && incoming().scheduleId == scheduleId
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+
+      // IRS Form 3921 Batch Metadata
+      match /tax_filings_3921/{filingId} {
+        allow get: if isValidId(orgId) && isValidId(filingId) && isOrgAuthorized(orgId, ['admin', 'cfo', 'auditor']);
+        allow list: if isEmailVerified() && (isBootstrappedAdmin() || existing().createdBy == request.auth.uid);
+        allow create: if isValidId(orgId) && isValidId(filingId)
+          && isValidTaxFiling3921(incoming())
+          && isOrgAuthorized(orgId, ['admin', 'cfo'])
+          && incoming().orgId == orgId
+          && incoming().filingId == filingId
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+
+      // Patent Annuity Schedules
+      match /patents/{patentId} {
+        allow get: if isValidId(orgId) && isValidId(patentId) && isOrgAuthorized(orgId, ['admin', 'cfo', 'auditor', 'employee']);
+        allow list: if isEmailVerified() && (isBootstrappedAdmin() || existing().createdBy == request.auth.uid);
+        allow create: if isValidId(orgId) && isValidId(patentId)
+          && isValidPatentAsset(incoming())
+          && isOrgAuthorized(orgId, ['admin', 'cfo'])
+          && incoming().orgId == orgId
+          && incoming().patentId == patentId
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+
+      // Append-Only Audit Logs
+      match /audit_logs/{logId} {
+        allow get: if isValidId(orgId) && isValidId(logId) && isOrgAuthorized(orgId, ['admin', 'cfo', 'auditor']);
+        allow list: if isEmailVerified() && (isBootstrappedAdmin() || existing().userId == request.auth.uid);
+        allow create: if isValidId(orgId) && isValidId(logId)
+          && isValidAuditLog(incoming())
+          && isOrgAuthorized(orgId, ['admin', 'cfo', 'appraiser'])
+          && incoming().orgId == orgId
+          && incoming().logId == logId
+          && incoming().userId == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+  }
+}
